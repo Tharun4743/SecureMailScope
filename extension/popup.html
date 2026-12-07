@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SecureMailScope Mail Guard</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <div id="app-logo-slot" class="logo-box" aria-label="SecureMailScope Logo">S</div>
+          <div>
+            <div class="brand-title">SecureMailScope</div>
+            <div class="brand-sub">Mail Guard &bull; Cryptographic Posture</div>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span id="health-pill" class="health-pill offline">Checking...</span>
+          <button id="settings-btn" type="button" class="icon-btn" title="Extension Settings" aria-label="Settings">
+            &#9881;
+          </button>
+        </div>
+      </header>
+
+      <section id="settings-panel" class="card hidden">
+        <div class="section-title">Extension Connection Settings</div>
+        <label class="field">
+          <span>Backend API URL</span>
+          <input id="api-url-input" type="url" placeholder="http://127.0.0.1:8000" />
+        </label>
+        <label class="checkbox-row">
+          <input id="auto-scan-checkbox" type="checkbox" checked />
+          <span>Auto-audit sender when opening email in Gmail or Outlook</span>
+        </label>
+        <div class="row-gap">
+          <button id="save-settings-btn" type="button" class="btn btn-primary btn-sm">Save Settings</button>
+          <span id="settings-msg" class="muted"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <form id="audit-form" class="audit-form">
+          <input
+            id="domain-input"
+            type="text"
+            placeholder="sender@domain.com or domain.com"
+            autocomplete="off"
+          />
+          <button id="audit-btn" type="submit" class="btn btn-primary">Audit</button>
+        </form>
+        <div class="selector-row">
+          <input
+            id="selectors-input"
+            type="text"
+            placeholder="Optional DKIM selectors (e.g. google, selector1)"
+            autocomplete="off"
+          />
+        </div>
+        <div id="detected-context" class="muted-small">
+          Open an email in Gmail or Outlook Web, or enter a domain or email address above.
+        </div>
+      </section>
+
+      <section id="error-box" class="alert-error hidden"></section>
+
+      <section id="workspace-card" class="card workspace-card">
+        <div id="result-header" class="result-header hidden">
+          <div class="min-w-0">
+            <div class="section-label">Evaluated Domain</div>
+            <div id="result-domain" class="result-domain"></div>
+            <div id="result-meta" class="muted-small"></div>
+          </div>
+          <div class="score-wrap">
+            <div id="score-box" class="score-box">--</div>
+            <div id="coverage-note" class="coverage-note hidden"></div>
+          </div>
+        </div>
+
+        <nav class="tabs" aria-label="Assessment Sections">
+          <button type="button" class="tab-btn active" data-tab="overview">Overview</button>
+          <button type="button" class="tab-btn" data-tab="findings">Findings</button>
+          <button type="button" class="tab-btn" data-tab="advisor">AI Advisor</button>
+          <button type="button" class="tab-btn" data-tab="history">History</button>
+        </nav>
+
+        <div id="tab-overview" class="tab-panel">
+          <div id="empty-overview" class="muted">Run an audit above or choose a previous assessment from History.</div>
+          <div id="module-chips" class="module-grid hidden"></div>
+          <div id="overview-scroll" class="panel-scroll">
+            <div id="overview-preview" class="detail-block"></div>
+            <div id="limitations-box" class="notice-box hidden"></div>
+          </div>
+          <div id="overview-actions" class="actions-row hidden">
+            <button id="rescan-btn" type="button" class="btn btn-outline btn-sm">Re-Scan</button>
+            <button id="download-json-btn" type="button" class="btn btn-outline btn-sm">Export JSON</button>
+            <button id="download-pdf-btn" type="button" class="btn btn-primary btn-sm">Download PDF</button>
+          </div>
+        </div>
+
+        <div id="tab-findings" class="tab-panel hidden">
+          <div class="filter-row">
+            <button type="button" class="filter-pill active" data-filter="all">All</button>
+            <button type="button" class="filter-pill" data-filter="actionable">Fail / Warn</button>
+            <button type="button" class="filter-pill" data-filter="pass">Pass</button>
+          </div>
+          <div id="findings-full-list" class="panel-scroll">
+            <div class="muted">No scan loaded yet.</div>
+          </div>
+        </div>
+
+        <div id="tab-advisor" class="tab-panel hidden">
+          <div class="row-between">
+            <span id="ai-mode-badge" class="sev-badge sev-Informational">Not loaded</span>
+            <button id="run-ai-btn" type="button" class="btn btn-primary btn-sm">Analyze with AI</button>
+          </div>
+          <div id="ai-content" class="panel-scroll">
+            <div class="muted">Run or select a completed scan to view evidence-grounded AI triage.</div>
+          </div>
+        </div>
+
+        <div id="tab-history" class="tab-panel hidden">
+          <div class="row-between">
+            <span class="section-label">Recent Domain Audits</span>
+            <button id="refresh-history-btn" type="button" class="btn btn-outline btn-sm">Refresh</button>
+          </div>
+          <div id="history-list" class="panel-scroll">
+            <div class="muted">Loading history...</div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

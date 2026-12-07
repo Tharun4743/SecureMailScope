@@ -1,0 +1,65 @@
+### SecureMailScope REST API Verification Collection
+### Use with VS Code REST Client (no hardcoded secrets)
+
+@baseUrl = http://127.0.0.1:8000
+
+### 1. System Health & Telemetry Readiness
+GET {{baseUrl}}/api/health
+
+### 2. Trigger Live Domain Assessment (Synchronous)
+POST {{baseUrl}}/api/scans
+Content-Type: application/json
+
+{
+  "domain": "cloudflare.com",
+  "dkim_selectors": ["dkim", "google"],
+  "authorized_confirmation": true,
+  "run_ai_analysis": true
+}
+
+### 3. Get Scan Detail (replace scanId)
+@scanId = replace_with_scan_id
+GET {{baseUrl}}/api/scans/{{scanId}}
+
+### 4. Get Filtered Scan Findings
+GET {{baseUrl}}/api/scans/{{scanId}}/findings?module=DMARC
+
+### 5. Domain History & Latest Results
+GET {{baseUrl}}/api/domains/cloudflare.com/results
+
+### 6. Dashboard Aggregates
+GET {{baseUrl}}/api/dashboard
+
+### 7. Assessment History
+GET {{baseUrl}}/api/history?domain=cloudflare.com
+
+### 8. AI Security Advisor Status & Analysis
+GET {{baseUrl}}/api/ai/status
+
+###
+POST {{baseUrl}}/api/ai/analyze
+Content-Type: application/json
+
+{
+  "scan_id": "{{scanId}}",
+  "force_refresh": true
+}
+
+### 9. Download ReportLab PDF / JSON / CSV
+GET {{baseUrl}}/api/reports/{{scanId}}/pdf
+
+###
+GET {{baseUrl}}/api/reports/{{scanId}}/json
+
+###
+GET {{baseUrl}}/api/reports/{{scanId}}/csv
+
+### 10. RBAC Auth Register & Login (use real email & strong password)
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "analyst@your-domain.example",
+  "full_name": "Security Analyst",
+  "password": "replace_with_strong_password"
+}
