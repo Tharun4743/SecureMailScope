@@ -11,7 +11,7 @@
 [![Database](https://img.shields.io/badge/Database-PostgreSQL_%7C_SQLite-336791?style=for-the-badge&logo=postgresql&logoColor=white)](db/schema.sql)
 [![AI](https://img.shields.io/badge/AI-Ollama_%2B_Grounded_Fallback-18181B?style=for-the-badge)](#)
 
-[GitHub Repository](https://github.com/Tharun4743/SecureMailScope) • [Backend Requirements](backend/requirements.txt) • [Extension Manifest](extension/manifest.json) • [Database Schema](db/schema.sql)
+[GitHub Repository](https://github.com/Tharun4743/SecureMailScope) • [Extension Releases](https://github.com/Tharun4743/SecureMailScope/releases) • [Privacy Policy](PRIVACY_POLICY.md) • [Edge Add-ons Guide](docs/EDGE_ADDONS_LISTING.md) • [Database Schema](db/schema.sql)
 
 </div>
 
@@ -118,8 +118,9 @@ pip install -r requirements.txt
 # Launch FastAPI Backend
 uvicorn app.main:app --reload --port 8000
 
-# 3. Load Browser Extension (Chrome / Edge -> Developer Mode -> Load unpacked)
-# Select the repository's extension/ folder (`extension/manifest.json`)
+# 3. Install Browser Extension (Chrome / Edge -> Developer Mode -> Load unpacked)
+# Option A: Download `SecureMailScope-Mail-Guard-v1.0.0.zip` from GitHub Releases and unzip
+# Option B: Select the repository's `extension/` folder (`extension/manifest.json`) directly
 
 # 4. Run Automated Tests & Linter
 pytest -q          # Collects 44 unit & integration tests across 6 files in backend/tests/
