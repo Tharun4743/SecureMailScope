@@ -91,53 +91,81 @@ def create_app() -> FastAPI:
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SecureMailScope — Email Cryptographic Posture Engine</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: #0b1120; color: #e2e8f0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
-    .card { background: #111827; border: 1px solid #1f2937; border-radius: 16px; max-width: 720px; width: 100%; padding: 32px; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
-    .badge { display: inline-block; background: rgba(16,185,129,.15); color: #34d399; border: 1px solid rgba(16,185,129,.35); padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; margin-bottom: 12px; }
-    h1 { font-size: 28px; color: #f8fafc; margin-bottom: 8px; }
-    p.sub { color: #94a3b8; font-size: 14px; margin-bottom: 24px; line-height: 1.5; }
-    .row { display: flex; gap: 10px; margin-bottom: 18px; }
-    input { flex: 1; background: #0f172a; border: 1px solid #334155; color: #f8fafc; padding: 12px 14px; border-radius: 10px; font-size: 15px; outline: none; }
-    input:focus { border-color: #10b981; }
-    button { background: #10b981; color: #052e16; border: none; padding: 12px 20px; border-radius: 10px; font-weight: 700; font-size: 15px; cursor: pointer; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    body { background: #fafafa; color: #18181b; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
+    .wrap { max-width: 780px; width: 100%; }
+    .card { background: #ffffff; border: 1px solid #e4e4e7; border-radius: 16px; padding: 32px; box-shadow: 0 4px 24px rgba(0,0,0,0.04); }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: #09090b; }
+    .logo { width: 32px; height: 32px; border-radius: 8px; background: #18181b; color: #fff; display: grid; place-items: center; font-size: 15px; }
+    .badge { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    h1 { font-size: 26px; font-weight: 700; color: #09090b; letter-spacing: -0.02em; margin-bottom: 6px; }
+    p.sub { color: #52525b; font-size: 14px; margin-bottom: 20px; line-height: 1.55; }
+    .row { display: flex; gap: 10px; margin-bottom: 12px; }
+    input { flex: 1; background: #ffffff; border: 1px solid #d4d4d8; color: #09090b; padding: 12px 14px; border-radius: 10px; font-size: 14px; outline: none; transition: border-color .15s; }
+    input:focus { border-color: #18181b; }
+    button { background: #18181b; color: #ffffff; border: none; padding: 12px 20px; border-radius: 10px; font-weight: 600; font-size: 14px; cursor: pointer; transition: background .15s; }
+    button:hover { background: #27272a; }
     button:disabled { opacity: .6; cursor: wait; }
-    .links { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 20px; font-size: 13px; }
-    .links a { color: #34d399; text-decoration: none; }
-    .links a:hover { text-decoration: underline; }
-    #result { margin-top: 16px; background: #0f172a; border: 1px solid #1e293b; border-radius: 10px; padding: 16px; display: none; font-size: 13px; line-height: 1.6; }
-    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
-    .pill { background: #1e293b; padding: 8px 10px; border-radius: 8px; font-size: 12px; }
+    .chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; font-size: 12px; color: #71717a; }
+    .chip { background: #f4f4f5; color: #27272a; border: 1px solid #e4e4e7; padding: 4px 10px; border-radius: 999px; cursor: pointer; font-size: 12px; }
+    .chip:hover { background: #e4e4e7; }
+    #result { margin-top: 16px; background: #fafafa; border: 1px solid #e4e4e7; border-radius: 12px; padding: 18px; display: none; }
+    .summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid #e4e4e7; margin-bottom: 14px; }
+    .score-box { display: flex; align-items: baseline; gap: 8px; }
+    .score { font-size: 28px; font-weight: 800; color: #09090b; }
+    .grade { font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #18181b; color: #fff; }
+    .findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .finding { background: #ffffff; border: 1px solid #e4e4e7; border-radius: 10px; padding: 10px 12px; font-size: 12px; }
+    .finding .title { font-weight: 600; color: #09090b; margin-bottom: 3px; }
+    .finding .meta { color: #52525b; }
+    .links { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 22px; padding-top: 16px; border-top: 1px solid #f4f4f5; font-size: 13px; }
+    .links a { color: #3f3f46; text-decoration: none; font-weight: 500; }
+    .links a:hover { color: #09090b; text-decoration: underline; }
+    .foot { text-align: center; margin-top: 14px; font-size: 12px; color: #71717a; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <span class="badge">API Online • Zero-Login Public Scanner</span>
-    <h1>SecureMailScope</h1>
-    <p class="sub">AI-assisted email cryptographic posture engine. Audit SPF, DKIM, DMARC, STARTTLS, MTA-STS, and DANE for any domain.</p>
-    <form class="row" id="scanForm">
-      <input id="domainInput" type="text" placeholder="Enter domain (e.g. google.com, workday.kla.com)" required />
-      <button id="scanBtn" type="submit">Audit Domain</button>
-    </form>
-    <div id="result"></div>
-    <div class="links">
-      <a href="/docs">Swagger API Docs</a>
-      <a href="/api/health">Health Status</a>
-      <a href="https://github.com/Tharun4743/SecureMailScope/releases/tag/v1.0.0" target="_blank">Download Chrome/Edge Extension</a>
-      <a href="https://github.com/Tharun4743/SecureMailScope" target="_blank">GitHub</a>
+  <div class="wrap">
+    <div class="card">
+      <div class="top">
+        <div class="brand"><div class="logo">S</div> SecureMailScope</div>
+        <span class="badge">API Online • Zero-Login Public Scanner</span>
+      </div>
+      <h1>Email Cryptographic Posture Audit</h1>
+      <p class="sub">Inspect SPF, DKIM, DMARC, STARTTLS, MTA-STS, and DANE DNS/TLS posture for any mail domain in seconds.</p>
+      <form class="row" id="scanForm">
+        <input id="domainInput" type="text" placeholder="Enter domain (e.g. google.com, workday.kla.com)" required />
+        <button id="scanBtn" type="submit">Audit Domain</button>
+      </form>
+      <div class="chips">
+        <span>Try:</span>
+        <span class="chip" onclick="quickScan('google.com')">google.com</span>
+        <span class="chip" onclick="quickScan('github.com')">github.com</span>
+        <span class="chip" onclick="quickScan('workday.kla.com')">workday.kla.com</span>
+      </div>
+      <div id="result"></div>
+      <div class="links">
+        <a href="/docs">Swagger API Docs</a>
+        <a href="/api/health">Health Status</a>
+        <a href="https://github.com/Tharun4743/SecureMailScope/releases/tag/v1.0.0" target="_blank">Download Chrome/Edge Extension</a>
+        <a href="https://github.com/Tharun4743/SecureMailScope" target="_blank">GitHub Repository</a>
+      </div>
     </div>
+    <div class="foot">Built by Tharunkumar K • FastAPI + OpenSSL + Chrome/Edge MV3</div>
   </div>
   <script>
     const form = document.getElementById('scanForm');
     const input = document.getElementById('domainInput');
     const btn = document.getElementById('scanBtn');
     const resBox = document.getElementById('result');
+    function quickScan(d) { input.value = d; form.dispatchEvent(new Event('submit')); }
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const domain = input.value.trim();
       if (!domain) return;
       btn.disabled = true; btn.textContent = 'Scanning...';
-      resBox.style.display = 'block'; resBox.innerHTML = 'Running cryptographic & DNS posture audit...';
+      resBox.style.display = 'block'; resBox.innerHTML = '<div style="font-size:13px;color:#52525b;">Running DNS, TLS &amp; cryptographic posture audit...</div>';
       try {
         const r = await fetch('/api/scans', {
           method: 'POST',
@@ -149,11 +177,11 @@ def create_app() -> FastAPI:
         const score = data.overall_score ?? 'N/A';
         const grade = data.risk_grade ?? data.grade ?? '-';
         const findings = (data.findings || []).slice(0, 6).map(f =>
-          `<div class="pill"><b>${f.protocol || f.category || 'Check'}</b>: ${f.status || f.severity || 'Info'}</div>`
+          `<div class="finding"><div class="title">${f.title || f.protocol || f.category || 'Check'}</div><div class="meta">${f.severity || f.status || 'Info'}</div></div>`
         ).join('');
-        resBox.innerHTML = `<div><b>Domain:</b> ${data.domain || domain} &nbsp;|&nbsp; <b>Score:</b> ${score}/100 &nbsp;|&nbsp; <b>Grade:</b> ${grade}</div><div class="grid">${findings}</div>`;
+        resBox.innerHTML = `<div class="summary"><div><div style="font-size:12px;color:#71717a;">Domain</div><div style="font-size:16px;font-weight:700;">${data.domain || domain}</div></div><div class="score-box"><span class="score">${score}</span><span style="font-size:13px;color:#71717a;">/100</span><span class="grade">Grade ${grade}</span></div></div><div class="findings">${findings || '<div class="finding">No issues reported.</div>'}</div>`;
       } catch (err) {
-        resBox.innerHTML = `<span style="color:#f87171;">Error: ${err.message}</span>`;
+        resBox.innerHTML = `<span style="color:#dc2626;font-size:13px;">Error: ${err.message}</span>`;
       } finally {
         btn.disabled = false; btn.textContent = 'Audit Domain';
       }
