@@ -134,16 +134,10 @@ def create_app() -> FastAPI:
       </div>
       <h1>Email Cryptographic Posture Audit</h1>
       <p class="sub">Inspect SPF, DKIM, DMARC, STARTTLS, MTA-STS, and DANE DNS/TLS posture for any mail domain in seconds.</p>
-      <form class="row" id="scanForm">
+      <form class="row" id="scanForm" style="margin-bottom: 20px;">
         <input id="domainInput" type="text" placeholder="Enter domain (e.g. google.com, workday.kla.com)" required />
         <button id="scanBtn" type="submit">Audit Domain</button>
       </form>
-      <div class="chips">
-        <span>Try:</span>
-        <span class="chip" onclick="quickScan('google.com')">google.com</span>
-        <span class="chip" onclick="quickScan('github.com')">github.com</span>
-        <span class="chip" onclick="quickScan('workday.kla.com')">workday.kla.com</span>
-      </div>
       <div id="result"></div>
       <div class="links">
         <a href="/docs">Swagger API Docs</a>
@@ -159,7 +153,6 @@ def create_app() -> FastAPI:
     const input = document.getElementById('domainInput');
     const btn = document.getElementById('scanBtn');
     const resBox = document.getElementById('result');
-    function quickScan(d) { input.value = d; form.dispatchEvent(new Event('submit')); }
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const domain = input.value.trim();
