@@ -105,28 +105,6 @@ flowchart LR
     Score --> Output["4. Ground Ollama Advisor & Export ReportLab PDF/JSON/CSV"]
 ```
 
-### ⚡ Quickstart & Extension Setup:
-
-```bash
-# 1. Configure Backend Dependencies (Python >=3.11)
-cd backend
-python -m venv .venv
-# Windows: .venv\Scripts\activate  |  macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-
-# 2. Configure .env from .env.example (DATABASE_URL optional — SQLite defaults locally)
-# Launch FastAPI Backend
-uvicorn app.main:app --reload --port 8000
-
-# 3. Install Browser Extension (Chrome / Edge -> Developer Mode -> Load unpacked)
-# Option A: Download `SecureMailScope-Mail-Guard-v1.0.0.zip` from GitHub Releases and unzip
-# Option B: Select the repository's `extension/` folder (`extension/manifest.json`) directly
-
-# 4. Run Automated Tests & Linter
-pytest -q          # Collects 44 unit & integration tests across 6 files in backend/tests/
-ruff check app tests
-```
-
 ---
 
 ## 5. 📈 Quantifiable Impact & Measurable Benefits
