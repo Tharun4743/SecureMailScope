@@ -60,22 +60,22 @@ Security analysts and everyday webmail users lack transparent, cryptographically
 
 ```mermaid
 graph TD
-    subgraph Extension ["Chrome / Edge MV3 Extension (`extension/`)"]
-        Webmail["Gmail & Outlook Content Card (`content.js`: `#sms-mail-guard-root`)"]
-        BG["Service Worker (`background.js`: `<24h` Cache, Async Poll, Toolbar Badge)"]
-        Popup["4-Tab Popup (`Overview`, `Findings`, `AI Advisor`, `History` + Settings)"]
+    subgraph Extension ["Chrome / Edge MV3 Extension (extension/)"]
+        Webmail["Gmail & Outlook Content Card (content.js: #sms-mail-guard-root)"]
+        BG["Service Worker (background.js: <24h Cache, Async Poll, Toolbar Badge)"]
+        Popup["4-Tab Popup (Overview, Findings, AI Advisor, History + Settings)"]
     end
 
-    subgraph FastAPI ["FastAPI 0.115+ Cryptographic Engine (`backend/app/main.py` · 25 Routes)"]
-        Guards["`network_guard.py` (SSRF Block + SlidingWindowRateLimiter) & RBAC JWT (`Admin`/`Analyst`/`Viewer`)"]
+    subgraph FastAPI ["FastAPI 0.115+ Cryptographic Engine (backend/app/main.py · 25 Routes)"]
+        Guards["network_guard.py (SSRF Block + SlidingWindowRateLimiter) & RBAC JWT (Admin/Analyst/Viewer)"]
         Analyzers["9 Analyzers (DNS, SPF, DKIM, DMARC, TLS/MTA-STS, Cert/Crypto, PCAP)"]
-        Engines["5 Engines (`scoring`, `risk`, `evidence`, `compliance` NIST 800-52, `explainable_ml`)"]
-        AIReports["Ollama Advisor (`llama3.1:8b` / Deterministic Fallback) + ReportLab PDF/JSON/CSV"]
+        Engines["5 Engines (scoring, risk, evidence, compliance NIST 800-52, explainable_ml)"]
+        AIReports["Ollama Advisor (llama3.1:8b / Deterministic Fallback) + ReportLab PDF/JSON/CSV"]
     end
 
     subgraph Storage ["Persistence & Transactional Email"]
-        DB[("SQLAlchemy 2.0: SQLite Default / PostgreSQL (`db/schema.sql` — 9 RLS Tables)")]
-        Brevo["Brevo REST API v3 (`brevo_service.py`: OTP & Password Reset)"]
+        DB[("SQLAlchemy 2.0: SQLite Default / PostgreSQL (db/schema.sql — 9 RLS Tables)")]
+        Brevo["Brevo REST API v3 (brevo_service.py: OTP & Password Reset)"]
     end
 
     Webmail --> BG --> Guards
