@@ -36,3 +36,6 @@ build/
 # Logs & reports
 *.log
 generated_reports/
+
+.vercel
+.env*
