@@ -14,7 +14,7 @@
   }
 
   const EMAIL_RE = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i;
-  const DEFAULT_API_URL = "http://127.0.0.1:8000";
+  const DEFAULT_API_URL = "https://tkmail.vercel.app";
 
   let lastSignature = "";
   let currentDomain = "";

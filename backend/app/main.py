@@ -81,6 +81,15 @@ def create_app() -> FastAPI:
     app.include_router(reports.router)
     app.include_router(auth.router)
 
+    @app.get("/", tags=["system"])
+    def root():
+        return {
+            "status": "ok",
+            "service": settings.app_name,
+            "docs": "/docs",
+            "health": "/api/health",
+        }
+
     @app.get("/api/health", tags=["system"])
     def health_check():
         ollama_ok = OllamaClient().is_available()

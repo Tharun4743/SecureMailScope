@@ -1,6 +1,6 @@
 let activeTabId = null;
 let currentSettings = {
-  apiBaseUrl: "http://127.0.0.1:8000",
+  apiBaseUrl: "https://tkmail.vercel.app",
   autoScan: true,
 };
 let currentState = null;
