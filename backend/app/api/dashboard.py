@@ -4,7 +4,7 @@ from collections import defaultdict
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.database.connection import get_db
 from app.database.models import AssessmentResult, Domain, ScanRecord, SecurityFinding, User
@@ -26,30 +26,34 @@ router = APIRouter(prefix="/api", tags=["dashboard"])
 @router.get("/dashboard", response_model=DashboardOut)
 def get_dashboard(
     db: Session = Depends(get_db),
-    _user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST, UserRole.VIEWER)),
+    current_user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST, UserRole.VIEWER)),
 ):
-    domains = db.query(Domain).all()
-    completed_scans = (
+    scans_q = (
         db.query(ScanRecord)
+        .options(joinedload(ScanRecord.domain))
         .filter(ScanRecord.status == ScanStatus.COMPLETED.value)
-        .order_by(ScanRecord.created_at.desc())
-        .all()
     )
+    if current_user is not None and current_user.role != UserRole.ADMIN.value:
+        scans_q = scans_q.filter(ScanRecord.initiated_by == current_user.id)
 
-    latest_scores = [d.latest_score for d in domains if d.latest_score is not None]
+    completed_scans = scans_q.order_by(ScanRecord.created_at.desc()).all()
+
+    # Derive latest completed scan per domain in a single pass (avoids N+1 per-domain queries)
+    latest_scan_by_domain: Dict[str, ScanRecord] = {}
+    for s in completed_scans:
+        if s.domain_id not in latest_scan_by_domain:
+            latest_scan_by_domain[s.domain_id] = s
+
+    if current_user is None or current_user.role == UserRole.ADMIN.value:
+        total_domains_assessed = db.query(Domain).count()
+    else:
+        total_domains_assessed = len(latest_scan_by_domain)
+
+    latest_scores = [
+        s.overall_score for s in latest_scan_by_domain.values() if s.overall_score is not None
+    ]
     overall_posture_score = round(sum(latest_scores) / len(latest_scores), 2) if latest_scores else None
-
-    # Latest scan IDs per domain so vulnerability distribution reflects current posture
-    latest_scan_ids: List[str] = []
-    for d in domains:
-        newest = (
-            db.query(ScanRecord)
-            .filter(ScanRecord.domain_id == d.id, ScanRecord.status == ScanStatus.COMPLETED.value)
-            .order_by(ScanRecord.created_at.desc())
-            .first()
-        )
-        if newest:
-            latest_scan_ids.append(newest.id)
+    latest_scan_ids: List[str] = [s.id for s in latest_scan_by_domain.values()]
 
     sev_counts: Dict[str, int] = {
         "Critical": 0,
@@ -62,6 +66,7 @@ def get_dashboard(
     if latest_scan_ids:
         findings = (
             db.query(SecurityFinding)
+            .options(selectinload(SecurityFinding.evidences))
             .filter(SecurityFinding.scan_id.in_(latest_scan_ids))
             .all()
         )
@@ -116,7 +121,7 @@ def get_dashboard(
 
     return DashboardOut(
         overall_posture_score=overall_posture_score,
-        total_domains_assessed=len(domains),
+        total_domains_assessed=total_domains_assessed,
         total_scans_completed=len(completed_scans),
         vulnerability_distribution=[
             SeverityDistributionItem(severity=k, count=v) for k, v in sev_counts.items()

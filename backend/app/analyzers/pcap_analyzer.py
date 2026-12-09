@@ -34,14 +34,21 @@ class PcapAnalyzer:
             f"Passive capture '{filename}' reconstructed from TCP/TLS payloads only; live DNS SPF/DKIM/DMARC records were not probed."
         ]
 
+        MAX_ANALYZED_SESSIONS = 250
+        analyzed_sessions = sessions[:MAX_ANALYZED_SESSIONS]
+        if len(sessions) > MAX_ANALYZED_SESSIONS:
+            limitations.append(
+                f"Capture contained {len(sessions)} mail flows; inspected the first {MAX_ANALYZED_SESSIONS} streams to bound forensic processing."
+            )
+
         tls_deduction = 0.0
         cert_deduction = 0.0
         probe_results_for_crypto: List[Dict[str, Any]] = []
         session_summaries: List[Dict[str, Any]] = []
         target_host_label = filename
 
-        for sess in sessions:
-            endpoint_label = sess.sni_hostname or f"{sess.server_ip}:{sess.server_port}"
+        for sess in analyzed_sessions:
+            endpoint_label = (sess.sni_hostname or f"{sess.server_ip}:{sess.server_port}")[:200]
             if target_host_label == filename and sess.sni_hostname:
                 target_host_label = sess.sni_hostname
 
@@ -51,7 +58,7 @@ class PcapAnalyzer:
                     FindingDraft(
                         module_name=ModuleName.TLS.value,
                         rule_id="PCAP_STARTTLS_DOWNGRADE",
-                        title=f"{sess.protocol} STARTTLS Stripping / Cleartext Downgrade Indicator ({endpoint_label})",
+                        title=f"{sess.protocol} STARTTLS Stripping / Cleartext Downgrade Indicator ({endpoint_label})"[:250],
                         severity=Severity.CRITICAL,
                         status=CheckStatus.FAIL,
                         expected_config="Unmodified STARTTLS/TLSv1.2+ handshake without plaintext fallback (RFC 8314 / RFC 8996).",
@@ -78,7 +85,7 @@ class PcapAnalyzer:
                     FindingDraft(
                         module_name=ModuleName.TLS.value,
                         rule_id="PCAP_PLAINTEXT_AUTH",
-                        title=f"Unencrypted {sess.protocol} Authentication Credentials Observed ({endpoint_label})",
+                        title=f"Unencrypted {sess.protocol} Authentication Credentials Observed ({endpoint_label})"[:250],
                         severity=Severity.CRITICAL,
                         status=CheckStatus.FAIL,
                         expected_config="Authentication strictly inside TLS >= 1.2 encrypted tunnel.",
@@ -108,7 +115,7 @@ class PcapAnalyzer:
                         FindingDraft(
                             module_name=ModuleName.TLS.value,
                             rule_id="PCAP_DEPRECATED_TLS_VERSION",
-                            title=f"Deprecated {ver} Negotiated in Captured {sess.protocol} Session ({endpoint_label})",
+                            title=f"Deprecated {ver} Negotiated in Captured {sess.protocol} Session ({endpoint_label})"[:250],
                             severity=Severity.HIGH,
                             status=CheckStatus.FAIL,
                             expected_config="TLSv1.2 or TLSv1.3 exclusively (RFC 8996 / NIST SP 800-52 Rev. 2).",
@@ -127,14 +134,14 @@ class PcapAnalyzer:
                     )
 
                 if cipher:
-                    weak, reasons = classify_cipher_suite(cipher, bits)
+                    weak, reasons = classify_cipher_suite(cipher, bits, ver)
                     if weak:
                         tls_deduction += 25.0
                         tls_findings.append(
                             FindingDraft(
                                 module_name=ModuleName.TLS.value,
                                 rule_id="PCAP_WEAK_CIPHER",
-                                title=f"Weak Cipher Suite Negotiated in Capture ({cipher})",
+                                title=f"Weak Cipher Suite Negotiated in Capture ({cipher})"[:250],
                                 severity=Severity.HIGH,
                                 status=CheckStatus.FAIL,
                                 expected_config="AEAD cipher with Ephemeral Key Exchange (ECDHE/DHE + AES-GCM/ChaCha20).",
@@ -163,21 +170,24 @@ class PcapAnalyzer:
                     }
                 )
 
-            # Parse extracted TLS Certificates from the handshake stream
-            for der_cert in sess.certificates_der:
+            # Parse extracted TLS Certificates from the handshake stream (leaf only gets SNI hostname check)
+            for cert_idx, der_cert in enumerate(sess.certificates_der):
                 try:
                     parsed_cert = x509.load_der_x509_certificate(der_cert)
                     cd, c_findings = inspect_x509_certificate(
                         cert=parsed_cert,
                         source_type=CertificateSourceType.SMTP_TLS.value,
-                        target_hostname=sess.sni_hostname,
+                        target_hostname=sess.sni_hostname if cert_idx == 0 else None,
                         chain_valid=None,
                     )
+                    if cert_idx > 0:
+                        c_findings = [f for f in c_findings if f.rule_id != "CERT_SELF_SIGNED"]
                     cd.raw_metadata = {
                         **cd.raw_metadata,
                         "capture_source": "passive_pcap",
                         "mail_protocol": sess.protocol,
                         "port": sess.server_port,
+                        "chain_position": cert_idx,
                     }
                     cert_drafts.append(cd)
                     cert_findings.extend(c_findings)
@@ -195,6 +205,8 @@ class PcapAnalyzer:
                     "packet_count": sess.packet_count,
                     "tls_mode": (
                         "Implicit TLS"
+                        if sess.server_port in IMPLICIT_TLS_PORTS and sess.tls_detected
+                        else "Implicit TLS Port (No Handshake Captured)"
                         if sess.server_port in IMPLICIT_TLS_PORTS
                         else "STARTTLS"
                         if sess.starttls_succeeded
@@ -256,6 +268,8 @@ class PcapAnalyzer:
             cert_status = (
                 CheckStatus.FAIL
                 if any(f.status == CheckStatus.FAIL for f in cert_findings)
+                else CheckStatus.WARNING
+                if any(f.status == CheckStatus.WARNING for f in cert_findings)
                 else CheckStatus.PASS
             )
             cert_mod = ModuleAssessmentDraft(

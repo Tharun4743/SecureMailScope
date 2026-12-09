@@ -231,8 +231,16 @@ def test_production_jwt_guard():
     with pytest.raises(ValueError, match="JWT_SECRET"):
         Settings(app_env="production", jwt_secret="dev-only-ephemeral-secret-change-in-production-32chars")
 
+    with pytest.raises(ValueError, match="REQUIRE_AUTH"):
+        Settings(
+            app_env="production",
+            jwt_secret="super_strong_unique_prod_jwt_signing_key_64chars_minimum_ok",
+        )
+
     ok_settings = Settings(
         app_env="production",
         jwt_secret="super_strong_unique_prod_jwt_signing_key_64chars_minimum_ok",
+        require_auth=True,
     )
     assert ok_settings.app_env == "production"
+    assert ok_settings.require_auth is True

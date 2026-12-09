@@ -111,7 +111,7 @@ def serialize_scan_detail(scan: ScanRecord) -> ScanDetailOut:
         if "risk_explainability" in meta and meta["risk_explainability"]:
             risk_explainability = meta.pop("risk_explainability")
         if "pcap_sessions" in meta and meta["pcap_sessions"]:
-            pcap_sessions = meta["pcap_sessions"]
+            pcap_sessions = meta.pop("pcap_sessions")
         assessments_out.append(
             AssessmentResultOut(
                 id=a.id,

@@ -7,9 +7,11 @@ from pydantic import BaseModel, Field
 
 
 class AIAnalyzeRequest(BaseModel):
-    scan_id: str = Field(..., min_length=1)
+    scan_id: str = Field(..., min_length=1, max_length=64)
     model_name: Optional[str] = Field(
         default=None,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9._:/-]+$",
         description="Optional Ollama model override (e.g. llama3.1:8b, qwen2.5:7b)",
     )
     force_refresh: bool = False

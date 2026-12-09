@@ -46,10 +46,21 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expi
 
 
 def init_db() -> None:
-    """Create tables if they do not exist yet."""
+    """Create tables if they do not exist yet and apply lightweight column migrations."""
     from app.database import models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    # Lightweight additive migration for existing SQLite/Postgres databases missing token_version
+    try:
+        with engine.begin() as conn:
+            if get_settings().database_backend == "sqlite":
+                cols = {row[1] for row in conn.execute(text("PRAGMA table_info(users)")).fetchall()}
+                if "token_version" not in cols:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"))
+            else:
+                conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0"))
+    except Exception as exc:
+        logger.debug("Optional column migration check skipped: %s", exc)
     logger.info("Database schema verified (%s).", get_settings().database_backend)
 
 

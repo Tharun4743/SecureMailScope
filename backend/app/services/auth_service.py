@@ -45,6 +45,7 @@ def create_access_token(user: User) -> str:
         "sub": user.id,
         "email": user.email,
         "role": user.role,
+        "tv": int(getattr(user, "token_version", 0) or 0),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=settings.jwt_expire_minutes)).timestamp()),
     }
@@ -62,6 +63,15 @@ def decode_access_token(token: str) -> dict:
         ) from exc
 
 
+def _resolve_active_user_from_payload(db: Session, payload: dict) -> Optional[User]:
+    user = db.query(User).filter(User.id == payload.get("sub")).first()
+    if not user or not user.is_active or not user.is_verified:
+        return None
+    if int(payload.get("tv", 0) or 0) != int(getattr(user, "token_version", 0) or 0):
+        return None
+    return user
+
+
 def get_optional_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
     db: Session = Depends(get_db),
@@ -76,11 +86,11 @@ def get_optional_user(
         return None
 
     payload = decode_access_token(credentials.credentials)
-    user = db.query(User).filter(User.id == payload.get("sub")).first()
-    if not user or not user.is_active:
+    user = _resolve_active_user_from_payload(db, payload)
+    if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User account is inactive or missing.",
+            detail="User session has expired, is unverified, or account is inactive.",
         )
     return user
 
@@ -95,13 +105,26 @@ def require_authenticated_user(
             detail="Bearer token required.",
         )
     payload = decode_access_token(credentials.credentials)
-    user = db.query(User).filter(User.id == payload.get("sub")).first()
-    if not user or not user.is_active:
+    user = _resolve_active_user_from_payload(db, payload)
+    if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or inactive user.",
+            detail="Invalid, revoked, unverified, or inactive user session.",
         )
     return user
+
+
+def ensure_scan_access(scan: object, current_user: Optional[User]) -> None:
+    """Enforce owner/tenant authorization on scan resources when RBAC user is active."""
+    if current_user is None:
+        return
+    if current_user.role == UserRole.ADMIN.value:
+        return
+    if getattr(scan, "initiated_by", None) != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this assessment resource.",
+        )
 
 
 def require_roles(*allowed_roles: UserRole):

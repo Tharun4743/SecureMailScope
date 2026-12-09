@@ -14,14 +14,15 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy.orm import Session
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.analyzers.certificate_analyzer import CertificateAnalyzer
 from app.config import get_settings
 from app.database.connection import get_db
 from app.database.models import CertificateRecord, Domain, ScanRecord, SecurityFinding, User
 from app.schemas.certificate import ArtifactFindingOut, CertificateAnalyzeResponse
-from app.schemas.common import UserRole
+from app.schemas.common import ScanStatus, UserRole
 from app.schemas.scan import (
     CertificateSummaryOut,
     DomainResultsOut,
@@ -29,7 +30,7 @@ from app.schemas.scan import (
     ScanCreateRequest,
     ScanDetailOut,
 )
-from app.services.auth_service import require_roles
+from app.services.auth_service import ensure_scan_access, require_roles
 from app.services.scan_service import ScanService
 from app.services.serializers import (
     serialize_certificate,
@@ -83,6 +84,7 @@ def create_and_run_scan(
         domain_name=clean_domain,
         dkim_selectors=clean_selectors,
         user_id=current_user.id if current_user else None,
+        initial_status=ScanStatus.PENDING.value if async_scan else ScanStatus.RUNNING.value,
     )
 
     if async_scan:
@@ -97,11 +99,22 @@ def create_and_run_scan(
 def get_scan(
     scan_id: str,
     db: Session = Depends(get_db),
-    _user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST, UserRole.VIEWER)),
+    current_user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST, UserRole.VIEWER)),
 ):
-    scan = db.query(ScanRecord).filter(ScanRecord.id == scan_id).first()
+    scan = (
+        db.query(ScanRecord)
+        .options(
+            joinedload(ScanRecord.domain),
+            selectinload(ScanRecord.assessments),
+            selectinload(ScanRecord.findings).selectinload(SecurityFinding.evidences),
+            selectinload(ScanRecord.certificates),
+        )
+        .filter(ScanRecord.id == scan_id)
+        .first()
+    )
     if not scan:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan record not found.")
+    ensure_scan_access(scan, current_user)
     return serialize_scan_detail(scan)
 
 
@@ -112,13 +125,18 @@ def get_scan_findings(
     severity: Optional[str] = Query(default=None),
     finding_status: Optional[str] = Query(default=None, alias="status"),
     db: Session = Depends(get_db),
-    _user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST, UserRole.VIEWER)),
+    current_user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST, UserRole.VIEWER)),
 ):
     scan = db.query(ScanRecord).filter(ScanRecord.id == scan_id).first()
     if not scan:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan record not found.")
+    ensure_scan_access(scan, current_user)
 
-    query = db.query(SecurityFinding).filter(SecurityFinding.scan_id == scan_id)
+    query = (
+        db.query(SecurityFinding)
+        .options(selectinload(SecurityFinding.evidences))
+        .filter(SecurityFinding.scan_id == scan_id)
+    )
     if module:
         query = query.filter(SecurityFinding.module_name == module)
     if severity:
@@ -134,7 +152,7 @@ def get_scan_findings(
 def get_domain_results(
     domain: str,
     db: Session = Depends(get_db),
-    _user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST, UserRole.VIEWER)),
+    current_user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST, UserRole.VIEWER)),
 ):
     try:
         clean_domain = normalize_and_validate_domain(domain)
@@ -148,19 +166,48 @@ def get_domain_results(
             detail=f"No assessment records found for domain '{clean_domain}'.",
         )
 
-    scans = (
+    scans_q = (
         db.query(ScanRecord)
+        .options(
+            joinedload(ScanRecord.domain),
+            selectinload(ScanRecord.assessments),
+            selectinload(ScanRecord.findings).selectinload(SecurityFinding.evidences),
+            selectinload(ScanRecord.certificates),
+        )
         .filter(ScanRecord.domain_id == domain_obj.id)
-        .order_by(ScanRecord.created_at.desc())
-        .all()
     )
+    if current_user is not None and current_user.role != UserRole.ADMIN.value:
+        scans_q = scans_q.filter(ScanRecord.initiated_by == current_user.id)
+
+    scans = scans_q.order_by(ScanRecord.created_at.desc()).all()
+    if current_user is not None and current_user.role != UserRole.ADMIN.value and not scans:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No assessment records found for domain '{clean_domain}'.",
+        )
+
     latest = scans[0] if scans else None
+    scoped_latest_score = (
+        domain_obj.latest_score
+        if current_user is None or current_user.role == UserRole.ADMIN.value
+        else (latest.overall_score if latest else None)
+    )
+    scoped_last_at = (
+        domain_obj.last_scanned_at
+        if current_user is None or current_user.role == UserRole.ADMIN.value
+        else (latest.completed_at or latest.started_at if latest else None)
+    )
+    scoped_total = (
+        domain_obj.total_scans
+        if current_user is None or current_user.role == UserRole.ADMIN.value
+        else len(scans)
+    )
 
     return DomainResultsOut(
         domain=domain_obj.domain_name,
-        total_scans=domain_obj.total_scans,
-        latest_score=domain_obj.latest_score,
-        last_scanned_at=domain_obj.last_scanned_at,
+        total_scans=scoped_total,
+        latest_score=scoped_latest_score,
+        last_scanned_at=scoped_last_at,
         latest_scan=serialize_scan_detail(latest) if latest else None,
         history=[serialize_scan_summary(s) for s in scans],
     )
@@ -196,9 +243,17 @@ async def analyze_certificate_artifact(
         except DomainValidationError as exc:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
+    linked_scan = None
+    if scan_id:
+        linked_scan = db.query(ScanRecord).filter(ScanRecord.id == scan_id).first()
+        if not linked_scan:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target scan_id not found.")
+        ensure_scan_access(linked_scan, current_user)
+
     analyzer = CertificateAnalyzer()
     try:
-        result = analyzer.analyze_uploaded_artifact(
+        result = await run_in_threadpool(
+            analyzer.analyze_uploaded_artifact,
             raw_bytes=raw_bytes,
             filename=safe_name,
             target_hostname=clean_host,
@@ -210,7 +265,6 @@ async def analyze_certificate_artifact(
 
     # Persist analyzed public certificate metadata cleanly (never persisting .eml body)
     cert_outputs: List[CertificateSummaryOut] = []
-    linked_scan = db.query(ScanRecord).filter(ScanRecord.id == scan_id).first() if scan_id else None
     for cd in result["certificates"]:
         row = CertificateRecord(
             scan_id=linked_scan.id if linked_scan else None,
@@ -288,14 +342,15 @@ async def analyze_pcap_capture(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    max_pcap_bytes = 10 * 1024 * 1024
+    settings = get_settings()
+    max_pcap_bytes = settings.max_pcap_bytes
     raw_bytes = await file.read(max_pcap_bytes + 1)
     if not raw_bytes:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded capture file is empty.")
     if len(raw_bytes) > max_pcap_bytes:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="Uploaded capture file exceeds maximum 10 MiB limit.",
+            detail=f"Uploaded capture file exceeds maximum {max_pcap_bytes // (1024 * 1024)} MiB limit.",
         )
 
     clean_domain: Optional[str] = None
@@ -307,7 +362,8 @@ async def analyze_pcap_capture(
 
     service = ScanService()
     try:
-        completed = service.run_pcap_scan(
+        completed = await run_in_threadpool(
+            service.run_pcap_scan,
             db=db,
             raw_bytes=raw_bytes,
             filename=safe_name,

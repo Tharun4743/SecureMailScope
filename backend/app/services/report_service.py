@@ -4,8 +4,11 @@ import csv
 import hashlib
 import io
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Tuple
+
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
@@ -133,17 +136,17 @@ class ReportService:
             ev_text = " | ".join(e.observed_value for e in f.evidences) if f.evidences else ""
             writer.writerow(
                 [
-                    scan.domain.domain_name,
-                    scan.id,
-                    f.module_name,
-                    f.rule_id,
-                    f.title,
-                    f.severity,
-                    f.status,
-                    ev_text,
-                    f.expected_config,
-                    f.recommended_remediation,
-                    f.assessed_at.isoformat(),
+                    self._csv_safe(scan.domain.domain_name),
+                    self._csv_safe(scan.id),
+                    self._csv_safe(f.module_name),
+                    self._csv_safe(f.rule_id),
+                    self._csv_safe(f.title),
+                    self._csv_safe(f.severity),
+                    self._csv_safe(f.status),
+                    self._csv_safe(ev_text),
+                    self._csv_safe(f.expected_config),
+                    self._csv_safe(f.recommended_remediation),
+                    self._csv_safe(f.assessed_at.isoformat()),
                 ]
             )
         fname = f"securemailscope_{scan.domain.domain_name}_{scan.id[:8]}.csv"
@@ -189,6 +192,7 @@ class ReportService:
             fontSize=8.2,
             leading=11,
             textColor=colors.HexColor("#3F3F46"),
+            wordWrap="CJK",
         )
 
         story = []
@@ -329,9 +333,18 @@ class ReportService:
         return buf.getvalue(), fname
 
     @staticmethod
-    def _esc(text: str) -> str:
+    def _csv_safe(val: Any) -> str:
+        text = str(val or "")
+        stripped = text.lstrip()
+        if text[:1] in ("=", "+", "-", "@", "\t", "\r") or stripped[:1] in ("=", "+", "-", "@"):
+            return "'" + text
+        return text
+
+    @staticmethod
+    def _esc(text: Any) -> str:
+        cleaned = _XML_CTRL_RE.sub("", str(text or ""))
         return (
-            str(text)
+            cleaned
             .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")

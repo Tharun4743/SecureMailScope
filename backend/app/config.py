@@ -28,8 +28,11 @@ class Settings(BaseSettings):
         default_factory=lambda: [
             "http://127.0.0.1:8000",
             "http://localhost:8000",
+            "http://127.0.0.1:5173",
+            "http://localhost:5173",
         ]
     )
+    extension_origins: List[str] = Field(default_factory=list)
 
     # Database: PostgreSQL (postgresql+psycopg://...) or SQLite local persistence
     database_url: str = f"sqlite:///{(BASE_DIR / 'securemailscope.db').as_posix()}"
@@ -39,6 +42,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 120
     require_auth: bool = False
+    admin_bootstrap_email: str = ""
 
     @model_validator(mode="after")
     def _validate_production_security(self) -> "Settings":
@@ -51,6 +55,15 @@ class Settings(BaseSettings):
             if self.jwt_secret.strip() in weak_defaults or len(self.jwt_secret.strip()) < 32:
                 raise ValueError(
                     "APP_ENV=production requires a strong unique JWT_SECRET (minimum 32 characters)."
+                )
+            if not self.require_auth:
+                raise ValueError(
+                    "APP_ENV=production requires REQUIRE_AUTH=true to enforce RBAC authentication."
+                )
+            weak_db_tokens = ("securemailscope_dev_pw", "your_db_password")
+            if any(tok in self.database_url for tok in weak_db_tokens):
+                raise ValueError(
+                    "APP_ENV=production cannot use default placeholder PostgreSQL credentials."
                 )
         return self
 
@@ -71,6 +84,7 @@ class Settings(BaseSettings):
     rate_limit_scans_per_minute: int = 15
     allow_private_network_targets: bool = False
     max_upload_bytes: int = 2 * 1024 * 1024  # 2 MiB limit for cert/key/.eml uploads
+    max_pcap_bytes: int = 10 * 1024 * 1024  # 10 MiB limit for PCAP/PCAPNG captures
 
     @property
     def database_backend(self) -> str:

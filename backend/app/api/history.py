@@ -3,7 +3,7 @@
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.database.connection import get_db
 from app.database.models import Domain, ScanRecord, User
@@ -20,9 +20,15 @@ def get_assessment_history(
     domain: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
-    _user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST, UserRole.VIEWER)),
+    current_user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST, UserRole.VIEWER)),
 ):
-    query = db.query(ScanRecord).join(Domain)
+    query = (
+        db.query(ScanRecord)
+        .join(Domain)
+        .options(joinedload(ScanRecord.domain), selectinload(ScanRecord.findings))
+    )
+    if current_user is not None and current_user.role != UserRole.ADMIN.value:
+        query = query.filter(ScanRecord.initiated_by == current_user.id)
     if domain and domain.strip():
         clean = domain.strip().lower()
         query = query.filter(Domain.domain_name.contains(clean))

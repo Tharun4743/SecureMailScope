@@ -3,15 +3,26 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.schemas.common import UserRole
+
+
+def _validate_bcrypt_byte_length(password: str) -> str:
+    if len(password.encode("utf-8")) > 72:
+        raise ValueError("Password must not exceed 72 UTF-8 bytes.")
+    return password
 
 
 class RegisterRequest(BaseModel):
     email: EmailStr
     full_name: str = Field(..., min_length=2, max_length=120)
     password: str = Field(..., min_length=10, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def _check_password_bytes(cls, v: str) -> str:
+        return _validate_bcrypt_byte_length(v)
 
 
 class VerifyOTPRequest(BaseModel):
@@ -27,6 +38,11 @@ class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=1, max_length=128)
 
+    @field_validator("password")
+    @classmethod
+    def _check_login_bytes(cls, v: str) -> str:
+        return _validate_bcrypt_byte_length(v)
+
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
@@ -35,6 +51,11 @@ class ForgotPasswordRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     token: str = Field(..., min_length=16)
     new_password: str = Field(..., min_length=10, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def _check_reset_bytes(cls, v: str) -> str:
+        return _validate_bcrypt_byte_length(v)
 
 
 class RoleUpdateRequest(BaseModel):

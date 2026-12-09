@@ -164,13 +164,19 @@ class AISecurityAdvisor:
                 # Reject ungrounded recommendations with fabricated finding IDs
                 continue
             primary_finding = findings_by_id.get(ref_ids[0])
+            raw_rank = rec.get("priority_rank", idx)
+            try:
+                rank_val = max(1, int(raw_rank))
+            except (TypeError, ValueError):
+                rank_val = idx
+            raw_prio = str(rec.get("risk_priority") or "").strip().title()
+            if raw_prio not in {"Critical", "High", "Medium", "Low", "Informational"}:
+                raw_prio = primary_finding.severity if primary_finding else "Medium"
             grounded_recs.append(
                 {
                     "finding_id": ref_ids[0],
-                    "priority_rank": int(rec.get("priority_rank", idx)),
-                    "risk_priority": str(
-                        rec.get("risk_priority") or (primary_finding.severity if primary_finding else "Medium")
-                    ),
+                    "priority_rank": rank_val,
+                    "risk_priority": raw_prio,
                     "vulnerability_explanation": str(
                         rec.get("vulnerability_explanation")
                         or (primary_finding.technical_explanation if primary_finding else "")

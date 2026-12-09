@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.ai.advisor import AISecurityAdvisor
@@ -61,17 +62,24 @@ class ScanService:
         domain_name: str,
         dkim_selectors: List[str],
         user_id: Optional[str] = None,
+        initial_status: str = ScanStatus.RUNNING.value,
     ) -> ScanRecord:
         domain = db.query(Domain).filter(Domain.domain_name == domain_name).first()
         if not domain:
-            domain = Domain(domain_name=domain_name, created_by=user_id, total_scans=0)
-            db.add(domain)
-            db.flush()
+            try:
+                domain = Domain(domain_name=domain_name, created_by=user_id, total_scans=0)
+                db.add(domain)
+                db.flush()
+            except IntegrityError:
+                db.rollback()
+                domain = db.query(Domain).filter(Domain.domain_name == domain_name).first()
+                if not domain:
+                    raise
 
         scan = ScanRecord(
             domain_id=domain.id,
             initiated_by=user_id,
-            status=ScanStatus.RUNNING.value,
+            status=initial_status,
             dkim_selectors=dkim_selectors,
             modules_status={
                 ModuleName.SPF.value: "PENDING",
@@ -95,6 +103,16 @@ class ScanService:
             self.run_scan(db=db, scan_id=scan_id, run_ai_analysis=run_ai_analysis)
         except Exception as exc:
             logger.error("Background scan %s terminated with error: %s", scan_id, exc)
+            try:
+                db.rollback()
+                scan = db.query(ScanRecord).filter(ScanRecord.id == scan_id).first()
+                if scan and scan.status in (ScanStatus.PENDING.value, ScanStatus.RUNNING.value):
+                    scan.status = ScanStatus.FAILED.value
+                    scan.error_message = str(exc)[:1000]
+                    scan.completed_at = datetime.now(timezone.utc)
+                    db.commit()
+            except Exception:
+                db.rollback()
         finally:
             db.close()
 
@@ -114,6 +132,9 @@ class ScanService:
             raise ValueError(f"Domain for scan '{scan_id}' not found.")
 
         domain_name = domain_obj.domain_name
+        if scan.status == ScanStatus.PENDING.value:
+            scan.status = ScanStatus.RUNNING.value
+            db.commit()
         previous_scan = (
             db.query(ScanRecord)
             .filter(
@@ -363,8 +384,8 @@ class ScanService:
                 scan_id=scan.id,
                 assessment_result_id=ar_obj.id if ar_obj else None,
                 module_name=fd.module_name,
-                rule_id=fd.rule_id,
-                title=fd.title,
+                rule_id=fd.rule_id[:96],
+                title=fd.title[:250],
                 severity=fd.severity.value,
                 status=fd.status.value,
                 expected_config=fd.expected_config,
@@ -379,8 +400,8 @@ class ScanService:
                     EvidenceRecord(
                         scan_id=scan.id,
                         finding_id=sf.id,
-                        evidence_type=ev.evidence_type,
-                        source=ev.source,
+                        evidence_type=ev.evidence_type[:64],
+                        source=ev.source[:250],
                         observed_value=ev.observed_value,
                         raw_payload=ev.raw_payload,
                     )
@@ -421,22 +442,32 @@ class ScanService:
         scan.limitations = list(dict.fromkeys(all_limitations))
         scan.completed_at = now
 
-        domain_obj.last_scanned_at = now
-        domain_obj.latest_score = scan.overall_score
-        domain_obj.total_scans = (domain_obj.total_scans or 0) + 1
+        db.query(Domain).filter(Domain.id == domain_obj.id).update(
+            {
+                "last_scanned_at": now,
+                "latest_score": scan.overall_score,
+                "total_scans": Domain.total_scans + 1,
+            },
+            synchronize_session=False,
+        )
 
         db.commit()
         db.refresh(scan)
 
         if run_ai_analysis:
-            advice = self.advisor.generate_advice(
-                scan=scan,
-                domain_name=domain_name,
-                findings=scan.findings,
-                previous_scan=previous_scan,
-            )
-            self.advisor.persist_recommendations(db, scan, advice)
-            db.commit()
-            db.refresh(scan)
+            try:
+                advice = self.advisor.generate_advice(
+                    scan=scan,
+                    domain_name=domain_name,
+                    findings=scan.findings,
+                    previous_scan=previous_scan,
+                )
+                self.advisor.persist_recommendations(db, scan, advice)
+                db.commit()
+                db.refresh(scan)
+            except Exception as ai_exc:
+                logger.warning("Post-scan AI advice persistence failed for %s: %s", scan.id, ai_exc)
+                db.rollback()
+                db.refresh(scan)
 
         return scan

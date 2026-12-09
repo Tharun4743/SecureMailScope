@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.ai.advisor import AISecurityAdvisor
 from app.ai.ollama_client import OllamaClient
@@ -13,7 +13,7 @@ from app.database.connection import get_db
 from app.database.models import AIRecommendation, ScanRecord, User
 from app.schemas.ai import AIAnalysisOut, AIAnalyzeRequest, AIRecommendationItemOut
 from app.schemas.common import ScanStatus, UserRole
-from app.services.auth_service import require_roles
+from app.services.auth_service import ensure_scan_access, require_roles
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 
@@ -39,11 +39,12 @@ def get_ai_status(
 def get_scan_ai_analysis(
     scan_id: str,
     db: Session = Depends(get_db),
-    _user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST, UserRole.VIEWER)),
+    current_user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST, UserRole.VIEWER)),
 ):
-    scan = db.query(ScanRecord).filter(ScanRecord.id == scan_id).first()
+    scan = db.query(ScanRecord).options(joinedload(ScanRecord.domain)).filter(ScanRecord.id == scan_id).first()
     if not scan:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan record not found.")
+    ensure_scan_access(scan, current_user)
 
     recs = (
         db.query(AIRecommendation)
@@ -57,12 +58,11 @@ def get_scan_ai_analysis(
             detail="No AI analysis recorded for this scan yet. Trigger POST /api/ai/analyze.",
         )
 
-    client = OllamaClient()
     return AIAnalysisOut(
         scan_id=scan.id,
         domain=scan.domain.domain_name,
         model_name=recs[0].model_name,
-        ollama_available=client.is_available(),
+        ollama_available=not recs[0].is_fallback,
         is_fallback=recs[0].is_fallback,
         executive_summary=recs[0].executive_summary,
         historical_comparison=recs[0].historical_comparison,
@@ -88,11 +88,12 @@ def get_scan_ai_analysis(
 def analyze_scan_with_ai(
     payload: AIAnalyzeRequest,
     db: Session = Depends(get_db),
-    _user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST)),
+    current_user: Optional[User] = Depends(require_roles(UserRole.ADMIN, UserRole.ANALYST)),
 ):
-    scan = db.query(ScanRecord).filter(ScanRecord.id == payload.scan_id).first()
+    scan = db.query(ScanRecord).options(joinedload(ScanRecord.domain)).filter(ScanRecord.id == payload.scan_id).first()
     if not scan:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scan record not found.")
+    ensure_scan_access(scan, current_user)
     if scan.status != ScanStatus.COMPLETED.value:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -101,12 +102,11 @@ def analyze_scan_with_ai(
 
     if not payload.force_refresh and not payload.model_name and scan.ai_recommendations:
         recs = sorted(scan.ai_recommendations, key=lambda x: x.priority_rank)
-        client = OllamaClient()
         return AIAnalysisOut(
             scan_id=scan.id,
             domain=scan.domain.domain_name,
             model_name=recs[0].model_name,
-            ollama_available=client.is_available(),
+            ollama_available=not recs[0].is_fallback,
             is_fallback=recs[0].is_fallback,
             executive_summary=recs[0].executive_summary,
             historical_comparison=recs[0].historical_comparison,

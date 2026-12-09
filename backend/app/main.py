@@ -2,6 +2,7 @@
 
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,7 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.ai.ollama_client import OllamaClient
 from app.api import ai, auth, dashboard, history, reports, scanner
 from app.config import get_settings
-from app.database.connection import check_db_health, init_db
+from app.database.connection import SessionLocal, check_db_health, init_db
+from app.database.models import ScanRecord
+from app.schemas.common import ScanStatus
 from app.services.brevo_service import BrevoService
 
 logging.basicConfig(
@@ -22,6 +25,24 @@ logger = logging.getLogger("securemailscope")
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    # Recover any scans left in PENDING/RUNNING if the prior process restarted unexpectedly
+    db = SessionLocal()
+    try:
+        stale = (
+            db.query(ScanRecord)
+            .filter(ScanRecord.status.in_([ScanStatus.PENDING.value, ScanStatus.RUNNING.value]))
+            .all()
+        )
+        if stale:
+            now = datetime.now(timezone.utc)
+            for s in stale:
+                s.status = ScanStatus.FAILED.value
+                s.error_message = "Assessment interrupted by server restart before completion."
+                s.completed_at = now
+            db.commit()
+            logger.warning("Marked %d stale in-progress scan(s) as FAILED on startup.", len(stale))
+    finally:
+        db.close()
     logger.info("SecureMailScope backend initialized.")
     yield
 
@@ -35,14 +56,22 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    cors_origins = list(dict.fromkeys([*settings.allowed_origins, settings.frontend_origin.rstrip("/")]))
+    cors_origins = list(
+        dict.fromkeys([*settings.allowed_origins, *settings.extension_origins, settings.frontend_origin.rstrip("/")])
+    )
+    origin_regex = (
+        r"^(chrome-extension://[a-z]{32}|moz-extension://[0-9a-f-]+)$"
+        if settings.app_env.strip().lower() != "production"
+        else None
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
-        allow_origin_regex=r"^(chrome-extension://[a-z]{32}|moz-extension://[0-9a-f-]+)$",
+        allow_origin_regex=origin_regex,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Content-Disposition"],
     )
 
     app.include_router(scanner.router)

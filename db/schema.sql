@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS users (
     role VARCHAR(32) NOT NULL DEFAULT 'Analyst' CHECK (role IN ('Admin', 'Analyst', 'Viewer')),
     is_verified BOOLEAN NOT NULL DEFAULT FALSE,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    token_version INTEGER NOT NULL DEFAULT 0,
     otp_code_hash VARCHAR(128),
     otp_expires_at TIMESTAMPTZ,
     otp_attempts INTEGER NOT NULL DEFAULT 0,
@@ -229,7 +230,7 @@ ALTER TABLE ai_recommendations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE certificates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE report_records ENABLE ROW LEVEL SECURITY;
 
--- Service role / backend connection bypasses RLS or executes under authenticated policies:
+-- Service role bypasses RLS or backend sets app.current_user_id / app.current_user_role:
 DROP POLICY IF EXISTS users_self_or_admin ON users;
 CREATE POLICY users_self_or_admin ON users
     FOR SELECT USING (
@@ -237,16 +238,106 @@ CREATE POLICY users_self_or_admin ON users
         OR current_setting('app.current_user_role', TRUE) = 'Admin'
     );
 
-DROP POLICY IF EXISTS domains_read_all_authenticated ON domains;
-CREATE POLICY domains_read_all_authenticated ON domains
-    FOR SELECT USING (TRUE);
+DROP POLICY IF EXISTS users_admin_update ON users;
+CREATE POLICY users_admin_update ON users
+    FOR UPDATE USING (
+        id = current_setting('app.current_user_id', TRUE)
+        OR current_setting('app.current_user_role', TRUE) = 'Admin'
+    );
+
+DROP POLICY IF EXISTS domains_scoped_read ON domains;
+CREATE POLICY domains_scoped_read ON domains
+    FOR SELECT USING (
+        created_by = current_setting('app.current_user_id', TRUE)
+        OR current_setting('app.current_user_role', TRUE) = 'Admin'
+        OR EXISTS (
+            SELECT 1 FROM scan_records s
+            WHERE s.domain_id = domains.id AND s.initiated_by = current_setting('app.current_user_id', TRUE)
+        )
+    );
+
+DROP POLICY IF EXISTS domains_write_analyst_admin ON domains;
+CREATE POLICY domains_write_analyst_admin ON domains
+    FOR ALL USING (current_setting('app.current_user_role', TRUE) IN ('Admin', 'Analyst'))
+    WITH CHECK (current_setting('app.current_user_role', TRUE) IN ('Admin', 'Analyst'));
 
 DROP POLICY IF EXISTS scans_read_all_authenticated ON scan_records;
 CREATE POLICY scans_read_all_authenticated ON scan_records
-    FOR SELECT USING (TRUE);
+    FOR SELECT USING (
+        initiated_by = current_setting('app.current_user_id', TRUE)
+        OR current_setting('app.current_user_role', TRUE) = 'Admin'
+    );
 
 DROP POLICY IF EXISTS scans_write_analyst_admin ON scan_records;
 CREATE POLICY scans_write_analyst_admin ON scan_records
-    FOR INSERT WITH CHECK (
-        COALESCE(current_setting('app.current_user_role', TRUE), 'Analyst') IN ('Admin', 'Analyst')
+    FOR ALL USING (
+        initiated_by = current_setting('app.current_user_id', TRUE)
+        OR current_setting('app.current_user_role', TRUE) = 'Admin'
+    )
+    WITH CHECK (
+        current_setting('app.current_user_role', TRUE) IN ('Admin', 'Analyst')
+    );
+
+DROP POLICY IF EXISTS assessments_tenant_access ON assessment_results;
+CREATE POLICY assessments_tenant_access ON assessment_results
+    FOR ALL USING (
+        EXISTS (
+            SELECT 1 FROM scan_records s
+            WHERE s.id = assessment_results.scan_id
+              AND (s.initiated_by = current_setting('app.current_user_id', TRUE) OR current_setting('app.current_user_role', TRUE) = 'Admin')
+        )
+    );
+
+DROP POLICY IF EXISTS findings_tenant_access ON security_findings;
+CREATE POLICY findings_tenant_access ON security_findings
+    FOR ALL USING (
+        EXISTS (
+            SELECT 1 FROM scan_records s
+            WHERE s.id = security_findings.scan_id
+              AND (s.initiated_by = current_setting('app.current_user_id', TRUE) OR current_setting('app.current_user_role', TRUE) = 'Admin')
+        )
+    );
+
+DROP POLICY IF EXISTS evidences_tenant_access ON evidence_records;
+CREATE POLICY evidences_tenant_access ON evidence_records
+    FOR ALL USING (
+        EXISTS (
+            SELECT 1 FROM scan_records s
+            WHERE s.id = evidence_records.scan_id
+              AND (s.initiated_by = current_setting('app.current_user_id', TRUE) OR current_setting('app.current_user_role', TRUE) = 'Admin')
+        )
+    );
+
+DROP POLICY IF EXISTS ai_recs_tenant_access ON ai_recommendations;
+CREATE POLICY ai_recs_tenant_access ON ai_recommendations
+    FOR ALL USING (
+        EXISTS (
+            SELECT 1 FROM scan_records s
+            WHERE s.id = ai_recommendations.scan_id
+              AND (s.initiated_by = current_setting('app.current_user_id', TRUE) OR current_setting('app.current_user_role', TRUE) = 'Admin')
+        )
+    );
+
+DROP POLICY IF EXISTS certs_tenant_access ON certificates;
+CREATE POLICY certs_tenant_access ON certificates
+    FOR ALL USING (
+        uploaded_by = current_setting('app.current_user_id', TRUE)
+        OR current_setting('app.current_user_role', TRUE) = 'Admin'
+        OR EXISTS (
+            SELECT 1 FROM scan_records s
+            WHERE s.id = certificates.scan_id
+              AND s.initiated_by = current_setting('app.current_user_id', TRUE)
+        )
+    );
+
+DROP POLICY IF EXISTS reports_tenant_access ON report_records;
+CREATE POLICY reports_tenant_access ON report_records
+    FOR ALL USING (
+        generated_by = current_setting('app.current_user_id', TRUE)
+        OR current_setting('app.current_user_role', TRUE) = 'Admin'
+        OR EXISTS (
+            SELECT 1 FROM scan_records s
+            WHERE s.id = report_records.scan_id
+              AND s.initiated_by = current_setting('app.current_user_id', TRUE)
+        )
     );
