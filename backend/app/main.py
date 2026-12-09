@@ -146,7 +146,7 @@ def create_app() -> FastAPI:
         <a href="https://github.com/Tharun4743/SecureMailScope" target="_blank">GitHub Repository</a>
       </div>
     </div>
-    <div class="foot">Built by Tharunkumar K • FastAPI + OpenSSL + Chrome/Edge MV3</div>
+    <div class="foot">Built by <a href="https://tharunkumark4743.netlify.app/" target="_blank" rel="noopener noreferrer" style="color:#18181b;font-weight:600;text-decoration:none;">Tharunkumar K</a> • <a href="https://www.linkedin.com/in/tharunkumark4743" target="_blank" rel="noopener noreferrer" style="color:#52525b;text-decoration:none;">LinkedIn</a> • <a href="https://github.com/Tharun4743" target="_blank" rel="noopener noreferrer" style="color:#52525b;text-decoration:none;">GitHub</a> • FastAPI + OpenSSL + Chrome/Edge MV3</div>
   </div>
   <script>
     const form = document.getElementById('scanForm');
