@@ -265,7 +265,12 @@ async function handleAuditForTab(tabId, { senderEmail, domain, dkimSelectors, fo
       scanning: false,
       scan: res.scan,
       cached: res.cached,
-      error: res.scan?.status === "FAILED" ? res.scan.error_message || "Scan failed" : null,
+      error:
+        res.scan?.status === "FAILED"
+          ? res.scan.error_message || "Scan failed"
+          : res.scan?.status !== "COMPLETED"
+            ? "Scan timed out while still in progress."
+            : null,
       updatedAt: Date.now(),
     };
     await setTabState(tabId, doneState);
@@ -333,11 +338,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
       const settings = await getSettings();
       let health = null;
-      try {
-        const h = await apiFetchJson(`${settings.apiBaseUrl}/api/health`, { method: "GET" });
-        if (h.ok) health = h.data;
-      } catch {
-        health = null;
+      if (!message.skipHealth) {
+        try {
+          const h = await apiFetchJson(`${settings.apiBaseUrl}/api/health`, { method: "GET" });
+          if (h.ok) health = h.data;
+        } catch {
+          health = null;
+        }
       }
       const state = await getTabState(tabId);
       sendResponse({ ok: true, settings, health, state });

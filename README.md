@@ -4,6 +4,7 @@
 
 ### *Deterministic DNS/SPF/DKIM/DMARC/STARTTLS/MTA-STS/DANE/X.509/PCAP Verification with Evidence-Grounded Ollama Advisor & Chrome/Edge MV3 Mail Guard*
 
+[![Live API](https://img.shields.io/badge/Live_API-tkmail.vercel.app-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://tkmail.vercel.app)
 [![GitHub](https://img.shields.io/badge/GitHub-Tharun4743%2FSecureMailScope-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Tharun4743/SecureMailScope)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI_0.115%2B-059669?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -11,7 +12,7 @@
 [![Database](https://img.shields.io/badge/Database-PostgreSQL_%7C_SQLite-336791?style=for-the-badge&logo=postgresql&logoColor=white)](db/schema.sql)
 [![AI](https://img.shields.io/badge/AI-Ollama_%2B_Grounded_Fallback-18181B?style=for-the-badge)](#)
 
-[GitHub Repository](https://github.com/Tharun4743/SecureMailScope) • [Extension Releases](https://github.com/Tharun4743/SecureMailScope/releases) • [Privacy Policy](PRIVACY_POLICY.md) • [Edge Add-ons Guide](docs/EDGE_ADDONS_LISTING.md) • [Database Schema](db/schema.sql)
+[Live API (Vercel)](https://tkmail.vercel.app) • [GitHub Repository](https://github.com/Tharun4743/SecureMailScope) • [Extension Releases](https://github.com/Tharun4743/SecureMailScope/releases) • [Privacy Policy](PRIVACY_POLICY.md) • [Edge Add-ons Guide](docs/EDGE_ADDONS_LISTING.md) • [Database Schema](db/schema.sql)
 
 </div>
 

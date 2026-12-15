@@ -156,7 +156,7 @@ function ensurePollWhileScanning(scanning) {
   if (pollTimer) return;
   pollTimer = setInterval(() => {
     if (!activeTabId) return;
-    chrome.runtime.sendMessage({ type: "GET_TAB_STATE", tabId: activeTabId }, (res) => {
+    chrome.runtime.sendMessage({ type: "GET_TAB_STATE", tabId: activeTabId, skipHealth: true }, (res) => {
       if (res?.ok && res.state) {
         renderState(res.state);
       }
@@ -765,7 +765,11 @@ async function init() {
   activeTabId = tab?.id || null;
 
   chrome.runtime.sendMessage({ type: "GET_TAB_STATE", tabId: activeTabId }, (res) => {
-    if (!res?.ok) return;
+    if (chrome.runtime.lastError || !res?.ok) {
+      healthPill.textContent = "API Offline";
+      healthPill.className = "health-pill offline";
+      return;
+    }
     currentSettings = res.settings || currentSettings;
     apiUrlInput.value = currentSettings.apiBaseUrl;
     autoScanCheckbox.checked = Boolean(currentSettings.autoScan);
@@ -810,7 +814,18 @@ settingsBtn.addEventListener("click", () => {
   settingsPanel.classList.toggle("hidden");
 });
 
-saveSettingsBtn.addEventListener("click", () => {
+saveSettingsBtn.addEventListener("click", async () => {
+  const rawUrl = apiUrlInput.value.trim();
+  if (rawUrl && chrome.permissions?.request) {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        await chrome.permissions.request({ origins: [`${parsed.origin}/*`] });
+      }
+    } catch {
+      // Ignore invalid URLs or permission request errors; background.js will sanitize
+    }
+  }
   chrome.runtime.sendMessage(
     {
       type: "SAVE_SETTINGS",
