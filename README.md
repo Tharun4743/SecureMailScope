@@ -32,11 +32,37 @@
   </tr>
 </table>
 
+---
+
+## Existing Solutions & Critical Gaps
+
+- **Fragmented Point-In-Time Checkers**: Traditional email security tools test SPF, DKIM, or DMARC in isolation without correlating transport-layer `SMTP STARTTLS`, `MTA-STS`, `DANE/TLSA`, `X.509` certificates, or cipher suites into a unified cryptographic posture score.
+- **False Passes on Blocked Telemetry**: Many scanners silently mark transport checks as passing or omit them when outbound port 25 is blocked or unreachable, masking real-world downgrade exposure.
+- **Ungrounded AI Remediation**: Generic LLM wrappers often hallucinate DNS records or remediation steps without tying recommendations to deterministic finding IDs and observed evidence.
+- **Lack of In-Inbox & Forensic Context**: Webmail users in Gmail and Outlook Web lack real-time, non-intrusive sender posture visibility, while security analysts lack bounded, header-only `.eml` and `.pcap`/`.pcapng` handshake forensics.
+
+---
+
+## Proposed Solution
+
+**SecureMailScope** unifies deterministic cryptographic auditing, passive network/header forensics, and evidence-grounded AI remediation into a single **FastAPI + Chrome/Edge MV3** platform:
+
+- **9-Module Deterministic Audit Engine**: Evaluates `DNS/MX`, `SPF`, `DKIM`, `DMARC`, `SMTP STARTTLS`, `MTA-STS` & `TLS-RPT`, `X.509`, `OpenPGP`/ciphers, and `DANE/TLSA` using strict `PASS`, `FAIL`, `WARNING`, `UNKNOWN`, and `NOT TESTED` states.
+- **5-Pillar Weighted Scoring & NIST Mapping**: Aggregates findings across `SPF` (15%), `DKIM` (20%), `DMARC` (20%), `TLS` (20%), and `Crypto/Certificates` (25%) alongside 6 NIST SP 800-52 Rev. 2 / IETF RFC compliance controls.
+- **Evidence-Grounded AI Advisor**: Queries local **Ollama** (`llama3.1:8b`) strictly over deterministic finding IDs and observed evidence, filtering ungrounded claims and falling back to rule-based remediation when offline.
+- **In-Inbox Mail Guard & Forensics**: Surfaces an isolated Shadow-DOM trust card (`#sms-mail-guard-root`) inside Gmail and Outlook Web while supporting passive `.pcap`/`.pcapng` handshake reconstruction and header-only `.eml` inspection.
+
+---
+
+## Technical Approach & System Architecture
+
+The architecture separates the **Chrome/Edge MV3 Extension** (`extension/`), the **FastAPI Cryptographic Engine** (`backend/app/main.py`), and **Persistence & Transactional Email** (`db/schema.sql` + Brevo API v3), enforcing SSRF guardrails (`network_guard.py`), sliding-window rate limiting, and PyJWT + `bcrypt` RBAC (`Admin`, `Analyst`, `Viewer`).
+
 ```mermaid
-graph TD
-    subgraph Extension ["Chrome / Edge MV3 Extension (extension/)"]
-        Webmail["Gmail & Outlook Shadow-DOM Card (#sms-mail-guard-root)"]
-        BG["Service Worker (background.js: <24h Cache, Toolbar Badge)"]
+flowchart TD
+    subgraph Extension ["Chrome and Edge MV3 Extension (extension/)"]
+        Webmail["Gmail and Outlook Shadow-DOM Card (#sms-mail-guard-root)"]
+        BG["Service Worker (background.js: 24h Cache, Toolbar Badge)"]
         Popup["4-Tab Popup (Overview, Findings, AI Advisor, History)"]
     end
 
@@ -44,12 +70,12 @@ graph TD
         Guards["SSRF Network Guard + Sliding-Window Rate Limiter + RBAC JWT"]
         Analyzers["9 Deterministic Analyzers (DNS, SPF, DKIM, DMARC, TLS, MTA-STS, Cert, Crypto, PCAP)"]
         Engines["5 Engines (Scoring, Risk, Evidence, NIST 800-52 Compliance, Explainable ML)"]
-        AIReports["Ollama Advisor (llama3.1:8b / Deterministic Fallback) + ReportLab PDF/JSON/CSV"]
+        AIReports["Ollama Advisor (llama3.1:8b or Deterministic Fallback) + ReportLab PDF/JSON/CSV"]
     end
 
-    subgraph Storage ["Persistence & Transactional Email"]
-        DB[("SQLAlchemy 2.0: SQLite Default / PostgreSQL RLS (db/schema.sql)")]
-        Brevo["Brevo REST API v3 (6-Digit OTP & Password Reset)"]
+    subgraph Storage ["Persistence and Transactional Email"]
+        DB[("SQLAlchemy 2.0: SQLite Default or PostgreSQL RLS (db/schema.sql)")]
+        Brevo["Brevo REST API v3 (6-Digit OTP and Password Reset)"]
     end
 
     Webmail --> BG --> Guards
@@ -59,6 +85,15 @@ graph TD
     AIReports --> DB
     Guards --> Brevo
 ```
+
+---
+
+## Impact
+
+- **Zero Fabricated Telemetry**: Explicit `UNKNOWN` and `NOT TESTED` states prevent false-positive security assurances when SMTP port 25 or DNSSEC/TLSA records are unreachable.
+- **Actionable, Auditable Compliance**: Maps technical email infrastructure findings directly to **NIST SP 800-52 Rev. 2** controls with exportable **ReportLab PDF**, **JSON**, and **CSV** compliance artifacts.
+- **Privacy-Preserving Forensics**: Discards `.eml` message bodies, rejects private key uploads, and bounds `.pcap`/`.pcapng` parsing at 250 flows / 10 MiB.
+- **Verified Reliability**: Backed by **44 automated `pytest` cases** covering analyzers, scoring, SSRF protection, and RBAC workflows.
 
 ---
 
